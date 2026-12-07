@@ -23,7 +23,7 @@ diffusion 路径补上 910A 需要的适配层，配一个常驻进程和一层�
 |---|---|
 | 卡 | 8 × Ascend 910A，32 GB HBM/卡；`npu-smi` 会显示 `Ascend910B`，那是驱动族串 |
 | 驱动/CANN | CANN 9.1.0 |
-| SGLang | 带 `multimodal_gen` 的版本（fork），按 `docs/API.md` 里的版本说明 checkout |
+| SGLang | 带 `multimodal_gen` 的版本（fork）。**上游 commit 未锁定**：补丁与 2026-12 的生产版本配套，换版本需要重新验证 |
 | 权重 | MiniMax-H3 TP8 fp16 checkpoint，**需自行获取**，不随仓库分发 |
 | 主机内存 | ≥ 512 GB（TP8 权重 + 全 rank 常驻） |
 | 自定义算子 | `legacy910/custom_ops` 里的两个 OPP 包需要在目标机编译安装 |
@@ -31,6 +31,9 @@ diffusion 路径补上 910A 需要的适配层，配一个常驻进程和一层�
 ## 部署步骤
 
 ```bash
+# 0) 统一目录布局：legacy910/ 里的脚本按 /data/h3 写死，把该路径指到你的安装目录
+sudo H3_HOME=/opt/h3 ./launch/link-data-layout.sh
+
 # 1) 放好 SGLang 与权重（路径可改，用环境变量覆盖）
 export H3_HOME=/opt/h3
 export H3_SGLANG_DIR=$H3_HOME/src/minimax-h3-legacy-ascend910/vendor/sglang
@@ -50,6 +53,11 @@ curl -s http://127.0.0.1:51/health
 ```
 
 不加 systemd 时直接跑 `bash launch/start-h3.sh`（会先起服务再预热文本长度桶）。
+
+> **关于 `/data/h3`**：`legacy910/` 里的脚本是在 `/data/h3` 这个布局下写的，
+> 里面直接引用了该路径的源码、权重、日志和算子缓存。`launch/link-data-layout.sh`
+> 用符号链接把 `/data/h3` 指到你的安装目录，这样不用改那 150 多处引用。
+> 如果你本来就把东西放在 `/data/h3`，直接 `H3_HOME=/data/h3` 即可，不需要这个脚本。
 
 ## 为什么需要这些脚本，而不是一条 sglang 命令
 
@@ -96,6 +104,8 @@ docs/                 API 约定与实测数据
 ```
 
 ## 许可
+
+本项目是第三方部署集成，与 MiniMax 官方无关。
 
 自有代码 Apache-2.0，见 `LICENSE`。上游 SGLang（Apache-2.0）、PyTorch/torch_npu、
 CANN（华为专有，需自行安装）、MiniMax-H3 权重（按模型方许可，不随仓库分发）见 `NOTICE`。
