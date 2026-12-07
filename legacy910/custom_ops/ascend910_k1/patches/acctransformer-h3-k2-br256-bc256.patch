@@ -1,0 +1,13 @@
+diff --git a/infer/flash_attention/tik/tbe/impl/flash_attention_fwd.py b/infer/flash_attention/tik/tbe/impl/flash_attention_fwd.py
+index f90c101..11ed6f2 100644
+--- a/infer/flash_attention/tik/tbe/impl/flash_attention_fwd.py
++++ b/infer/flash_attention/tik/tbe/impl/flash_attention_fwd.py
+@@ -170,7 +170,7 @@ class FlashAttentionFwd:
+         elif self.Bc <= 160 and self.d <= 160:
+             self.Br = min(256, self.Nq)
+         elif self.Bc <= 256 and self.d <= 256:
+-            self.Br = min(128, self.Nq)
++            self.Br = min(256, self.Nq)
+ 
+         self.Tr = self.actual_Nq // self.Br
+         self.Tc = self.actual_N // self.Bc

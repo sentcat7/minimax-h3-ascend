@@ -1,0 +1,15 @@
+[Unit]
+Description=FastH3 authenticated public video API
+After=network-online.target
+[Service]
+Type=simple
+WorkingDirectory=/data/h3/public-api
+Environment=H3_PUBLIC_BACKEND=http://127.0.0.1:10051
+Environment=H3_PUBLIC_KEY_FILE=/data/h3/public-api/api.key
+ExecStart=/data/h3/venv-tp8/bin/python -m uvicorn gateway:app --host 0.0.0.0 --port 18085 --no-access-log
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,102 @@
+# MiniMax-H3 on Ascend 910A
+
+在昇腾 910A（CANN 9.1.0，8 卡 TP8）上跑 MiniMax-H3 视频生成的服务端：把官方 SGLang
+diffusion 路径补上 910A 需要的适配层，配一个常驻进程和一层可选的公网鉴权网关。
+
+**这个仓库不是"下载即用"**：模型权重、SGLang 源码、两个自定义算子包都不随仓库分发。
+仓库提供的是把它们拼起来的那一层——补丁、启动脚本、看门狗、接口约定和实测数据。
+
+## 仓库给什么
+
+| 内容 | 说明 |
+|---|---|
+| `legacy910/python/...` | 910A 适配层源码：attention 后端、NUMA 亲和、rank 工作追踪、失败协议、TP8 manifest 加载 |
+| `legacy910/scripts/apply_legacy910_patches.py` | 把上面这些拷进 SGLang 树并改写引用（可重复执行） |
+| `legacy910/custom_ops/` | 两个自定义算子的构建脚本与 OPP 描述（TIK flash-attention、modulation） |
+| `launch/` | 启动、预热、看门狗、NPU 清理 |
+| `gateway/` | 可选的公网入口（Bearer key、路由白名单、body 上限） |
+| `docs/API.md` | 服务端真实的请求/响应约定（含那些"看起来能传但会被拒"的字段） |
+
+## 前置条件
+
+| 项 | 要求 |
+|---|---|
+| 卡 | 8 × Ascend 910A，32 GB HBM/卡；`npu-smi` 会显示 `Ascend910B`，那是驱动族串 |
+| 驱动/CANN | CANN 9.1.0 |
+| SGLang | 带 `multimodal_gen` 的版本（fork），按 `docs/API.md` 里的版本说明 checkout |
+| 权重 | MiniMax-H3 TP8 fp16 checkpoint，**需自行获取**，不随仓库分发 |
+| 主机内存 | ≥ 512 GB（TP8 权重 + 全 rank 常驻） |
+| 自定义算子 | `legacy910/custom_ops` 里的两个 OPP 包需要在目标机编译安装 |
+
+## 部署步骤
+
+```bash
+# 1) 放好 SGLang 与权重（路径可改，用环境变量覆盖）
+export H3_HOME=/opt/h3
+export H3_SGLANG_DIR=$H3_HOME/src/minimax-h3-legacy-ascend910/vendor/sglang
+#    权重放到 $H3_HOME/checkpoints/MiniMax-H3-tp8-fp16-v3
+
+# 2) 打补丁（幂等，可重复执行）
+python3 legacy910/scripts/apply_legacy910_patches.py
+
+# 3) 编译两个自定义算子（按 custom_ops/*/README.md）
+bash legacy910/custom_ops/ascend910_k1/install_tik_opp.sh
+
+# 4) 启动
+sudo cp deploy/h3-server.service /etc/systemd/system/
+sudo mkdir -p /etc/h3 && sudo cp /dev/null /etc/h3/h3.env   # 可写 H3_* 调参
+sudo systemctl enable --now h3-server
+curl -s http://127.0.0.1:51/health
+```
+
+不加 systemd 时直接跑 `bash launch/start-h3.sh`（会先起服务再预热文本长度桶）。
+
+## 为什么需要这些脚本，而不是一条 sglang 命令
+
+- **文本/DiT 形状编译**：每种新的文本长度都要编译一次注意力算子图，第一次请求会多等
+  一两分钟。`H3_TE_BUCKET` 把 token 长度补齐到 64 的倍数，`H3_PREWARM_LENS` 在启动时
+  把常用长度先跑一遍，用户才看不到那个尖峰。
+- **算子缓存要持久化**。`ACL_OP_COMPILER_CACHE_DIR` 指到一个不随重启清空的目录，
+  否则每次重启都重新编译。
+- **systemd 会杀掉在跑的任务**。预热脚本 `setsid nohup ... &` 后自己退出，systemd 会认为
+  主进程结束，触发 `Restart=always` + `ExecStartPre` 的 NPU 清理，把正在处理的请求一起带走。
+  所以单元的 `ExecStart` 必须是 `service-wrapper.sh`，它的生命周期等于服务本身。
+- **显存被踩坏时 `/health` 仍然是 200**。日志里出现 `index_copy_(): index ... is out of
+  bounds` 之后，进程活着但每个请求 11 秒内失败，只能重启。看门狗同时盯进程、health 和
+  这行日志签名。
+
+## 接口与限制
+
+服务在 `127.0.0.1:51`，规范 JSON 见 [`docs/API.md`](docs/API.md)。要记住的限制：
+
+- 短边**只能是 768**（480p 不被接受），24 fps 固定，时长 4–15 秒。
+- 状态只有 `queued → completed/failed`，没有进度，`progress` 只有 0 和 100。
+- 任务存在进程内存里；服务重启后旧任务 ID 查不到，必须自己重新提交。
+- `fl2va`（带首帧/尾帧）比 `t2va` 慢 5–7 倍。
+
+## 性能（910A，8 卡 TP8）
+
+| 场景 | 耗时 | 峰值 HBM |
+|---|---|---|
+| T2VA 4 s / 5 步 | 153 s | 20.5 GB |
+| T2VA 4 s / 20 步 | 262 s | — |
+| FL2VA 首帧 / 5 步 | 757 s | — |
+| FL2VA 首尾帧 / 5 步 | 1148 s | — |
+
+更多（时长对耗时的影响、重启恢复时间、显存踩坏案例）见 [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md)。
+
+## 目录
+
+```
+legacy910/            910A 适配层、补丁应用器、自定义算子
+launch/               启动、预热、看门狗、NPU 清理
+gateway/              可选公网入口
+deploy/               systemd 单元
+docs/                 API 约定与实测数据
+```
+
+## 许可
+
+自有代码 Apache-2.0，见 `LICENSE`。上游 SGLang（Apache-2.0）、PyTorch/torch_npu、
+CANN（华为专有，需自行安装）、MiniMax-H3 权重（按模型方许可，不随仓库分发）见 `NOTICE`。
+发布前请确认你持有将本集成公开的权利。

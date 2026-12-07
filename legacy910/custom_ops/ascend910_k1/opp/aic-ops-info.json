@@ -1,0 +1,39 @@
+{
+  "FlashAttentionTik": {
+    "input0": {
+      "dtype": "float16",
+      "format": "FRACTAL_NZ",
+      "name": "q",
+      "paramType": "required",
+      "shape": "all"
+    },
+    "input1": {
+      "dtype": "float16",
+      "format": "FRACTAL_NZ",
+      "name": "k",
+      "paramType": "required",
+      "shape": "all"
+    },
+    "input2": {
+      "dtype": "float16",
+      "format": "FRACTAL_NZ",
+      "name": "v",
+      "paramType": "required",
+      "shape": "all"
+    },
+    "opFile": {
+      "value": "flash_attention_tik"
+    },
+    "opInterface": {
+      "value": "flash_attention_tik"
+    },
+    "output0": {
+      "dtype": "float16",
+      "format": "FRACTAL_NZ",
+      "name": "y",
+      "needCompile": "true",
+      "paramType": "required",
+      "shape": "all"
+    }
+  }
+}

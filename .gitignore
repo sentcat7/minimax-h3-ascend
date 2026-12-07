@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+*.so
+venv/
+.venv/
+logs/
+outputs/
+cache/
+checkpoints/
+models/
+*.safetensors
+*.bin
+*.pt
+*.mp4
+*.png

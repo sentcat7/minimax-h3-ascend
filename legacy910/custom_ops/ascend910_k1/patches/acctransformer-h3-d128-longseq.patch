@@ -1,0 +1,207 @@
+diff --git a/infer/flash_attention/tik/op_proto/flash_attention_tik.cpp b/infer/flash_attention/tik/op_proto/flash_attention_tik.cpp
+index 07a68b1..02a7f96 100644
+--- a/infer/flash_attention/tik/op_proto/flash_attention_tik.cpp
++++ b/infer/flash_attention/tik/op_proto/flash_attention_tik.cpp
+@@ -20,11 +20,11 @@
+ #include "flash_attention_tik.h"
+ namespace {
+     constexpr int64_t MAX_HEAD_NUM = 4096;
+-    constexpr int64_t MAX_SEQLEN = 8192;
++    constexpr int64_t MAX_SEQLEN = 131072;
+     constexpr int64_t MAX_BATCH_HEAD = 64;
+     constexpr int64_t MIN_BATCH = 1;
+     constexpr int64_t MAX_BATCH = 64;
+-    const std::vector<int64_t> HEAD_DIM_LIST = { 40, 64, 80, 160 };
++    const std::vector<int64_t> HEAD_DIM_LIST = { 40, 64, 80, 128, 160 };
+ }
+ namespace ge {
+ static bool CheckValueRange(int64_t value, int64_t minVal, int64_t maxVal)
+@@ -104,7 +104,7 @@ static ge::graphStatus CheckInputValShape3(std::vector<int64_t> &q, std::vector<
+         int64_t kHeadDim = k[2];
+         // 2 for head dim pos in v shape
+         int64_t vHeadDim = v[2];
+-        if (!CheckBatchHead(qHeadDim, kHeadDim, vHeadDim)) {
++        if (!CheckHeadDim(qHeadDim, kHeadDim, vHeadDim)) {
+             return GRAPH_FAILED;
+         }
+     }
+diff --git a/infer/flash_attention/tik/tbe/impl/flash_attention_fwd.py b/infer/flash_attention/tik/tbe/impl/flash_attention_fwd.py
+index f90c101..8c65460 100644
+--- a/infer/flash_attention/tik/tbe/impl/flash_attention_fwd.py
++++ b/infer/flash_attention/tik/tbe/impl/flash_attention_fwd.py
+@@ -34,8 +34,8 @@ class FlashAttentionFwd:
+         self.max_repeat_times = 255
+         self.max_head_num = 64
+         self.max_batch_head = 4096
+-        self.max_seqlen = 8192
+-        self.head_dim_list = [40, 64, 80, 160]  # TODO:need test to confirm head_dim range
++        self.max_seqlen = 131072
++        self.head_dim_list = [40, 64, 80, 128, 160]  # H3 TP8 uses D=128.
+         self.min_batch = 1
+         self.max_batch = 64
+         self.valid = True
+@@ -86,6 +86,21 @@ class FlashAttentionFwd:
+         self.l_shape = (self.B, self.Nq)
+         self.m_shape = (self.B, self.Nq)
+ 
++    def unroll_data_move(self, dst, dst_offset, src, src_offset, nburst, burst,
++                         src_stride, dst_stride, dst_offset_inc, src_offset_inc):
++        """Fall back to one burst at a time when the DMA stride exceeds 16 bits."""
++        if src_stride <= 65535 and dst_stride <= 65535:
++            self.tik_instance.data_move(
++                dst=dst[dst_offset], src=src[src_offset], sid=0,
++                nburst=nburst, burst=burst,
++                src_stride=src_stride, dst_stride=dst_stride)
++            return
++        for _ in range(nburst):
++            self.cont_data_mv_1_bust(
++                dst=dst[dst_offset], src=src[src_offset], burst=burst)
++            dst_offset += dst_offset_inc
++            src_offset += src_offset_inc
++
+     def check_params(self):
+         if not self.valid:
+             return
+@@ -509,9 +524,14 @@ class FlashAttentionFwd:
+                                                         Pij_Vj_matmul_res_ub[offset],
+                                                         broadcast_li_new_rec_ub,
+                                                         m * n0)
+-            self.tik_instance.data_move(dst=self.O_gm[o_gm_offset], src=Pij_Vj_matmul_res_ub, sid=0,
+-                                        nburst=self.N1, burst=q_blk_h_aligned * self.N0 // 16,
+-                                        src_stride=0, dst_stride=(self.Nq - q_blk_h_aligned) * self.N0 // 16)
++            self.unroll_data_move(
++                dst=self.O_gm, dst_offset=o_gm_offset,
++                src=Pij_Vj_matmul_res_ub, src_offset=0,
++                nburst=self.N1, burst=q_blk_h_aligned * self.N0 // 16,
++                src_stride=0,
++                dst_stride=(self.Nq - q_blk_h_aligned) * self.N0 // 16,
++                dst_offset_inc=self.Nq * self.N0,
++                src_offset_inc=q_blk_h_aligned * self.N0)
+ 
+ 
+         with self.tik_instance.else_scope():
+@@ -549,9 +569,13 @@ class FlashAttentionFwd:
+                                                     q_blk_h_aligned)
+             scale2 = exp_mij_sub_mi_new
+             Oi_ub = self.tik_instance.Tensor(FP16, (n1, m, n0), name="Oi_ub", scope=UB)
+-            self.tik_instance.data_move(dst=Oi_ub, src=self.O_gm[o_gm_offset],
+-                                        sid=0, nburst=self.N1, burst=m * self.N0 // 16,
+-                                        src_stride=(self.Nq - m) * self.N0 // 16, dst_stride=0)
++            self.unroll_data_move(
++                dst=Oi_ub, dst_offset=0,
++                src=self.O_gm, src_offset=o_gm_offset,
++                nburst=self.N1, burst=m * self.N0 // 16,
++                src_stride=(self.Nq - m) * self.N0 // 16, dst_stride=0,
++                dst_offset_inc=m * self.N0,
++                src_offset_inc=self.Nq * self.N0)
+             broadcast_scale1 = self.tik_ops_utils.broadcast_vec_from_M_to_MN0(scale1)
+             # with self.tik_instance.for_range(0, n1) as idx:
+             for idx in range(0, n1):
+@@ -576,9 +600,14 @@ class FlashAttentionFwd:
+                                                     Oi_ub,
+                                                     Pij_Vj_matmul_res_ub,
+                                                     m * n1 * n0)
+-            self.tik_instance.data_move(dst=self.O_gm[o_gm_offset], src=Oi_ub, sid=0,
+-                                        nburst=self.N1, burst=q_blk_h_aligned * self.N0 // 16,
+-                                        src_stride=0, dst_stride=(self.Nq - q_blk_h_aligned) * self.N0 // 16)
++            self.unroll_data_move(
++                dst=self.O_gm, dst_offset=o_gm_offset,
++                src=Oi_ub, src_offset=0,
++                nburst=self.N1, burst=q_blk_h_aligned * self.N0 // 16,
++                src_stride=0,
++                dst_stride=(self.Nq - q_blk_h_aligned) * self.N0 // 16,
++                dst_offset_inc=self.Nq * self.N0,
++                src_offset_inc=q_blk_h_aligned * self.N0)
+ 
+     def compute_in_each_kv_block(self, batch_start, batch_idx, kv_blk_idx, kv_blk_h,
+                                  core_idx_to_tr_info, core_idx):
+@@ -591,9 +620,14 @@ class FlashAttentionFwd:
+         # load Kj (kv_blk_idx_th block of K_gm)
+         KjT_l1_K1MK0_ed = self.tik_instance.Tensor(FP16, (self.N1, kv_blk_h_aligned, self.N0),
+                                                    name="KjT_l1_K1MK0_ed", scope=L1)
+-        self.tik_instance.data_move(dst=KjT_l1_K1MK0_ed, src=self.K_gm[kv_gm_offset],
+-                                    sid=0, nburst=self.N1, burst=kv_blk_h_aligned * self.N0 // 16,
+-                                    src_stride=(self.N - kv_blk_h_aligned) * self.N0 // 16, dst_stride=0)
++        self.unroll_data_move(
++            dst=KjT_l1_K1MK0_ed, dst_offset=0,
++            src=self.K_gm, src_offset=kv_gm_offset,
++            nburst=self.N1, burst=kv_blk_h_aligned * self.N0 // 16,
++            src_stride=(self.N - kv_blk_h_aligned) * self.N0 // 16,
++            dst_stride=0,
++            dst_offset_inc=kv_blk_h_aligned * self.N0,
++            src_offset_inc=self.N * self.N0)
+ 
+         # load Vj (kv_blk_idx_th block of V_gm), then reorder for Pij*Vj
+         Vj_l1 = self.tik_instance.Tensor(FP16, (kv_blk_h_aligned, self.d), name="Vj_l1", scope=L1)
+@@ -601,9 +635,14 @@ class FlashAttentionFwd:
+             # TODO: 外部转置或V的快速转换方案探索
+             Vj_ub = self.tik_instance.Tensor(FP16, (self.N1, kv_blk_h_aligned, self.N0),
+                                              name="Vj_ub", scope=UB)
+-            self.tik_instance.data_move(dst=Vj_ub, src=self.V_gm[kv_gm_offset],
+-                                        sid=0, nburst=self.N1, burst=kv_blk_h_aligned * self.N0 // 16,
+-                                        src_stride=(self.N - kv_blk_h_aligned) * self.N0 // 16, dst_stride=0)
++            self.unroll_data_move(
++                dst=Vj_ub, dst_offset=0,
++                src=self.V_gm, src_offset=kv_gm_offset,
++                nburst=self.N1, burst=kv_blk_h_aligned * self.N0 // 16,
++                src_stride=(self.N - kv_blk_h_aligned) * self.N0 // 16,
++                dst_stride=0,
++                dst_offset_inc=kv_blk_h_aligned * self.N0,
++                src_offset_inc=self.N * self.N0)
+             # (N1, K, N0) -> (K, N)
+             Vj_ub = self.tik_ops_utils.N1MN0_TO_MN(Vj_ub)
+             # (K, N) -> (K1, N, K0)
+@@ -625,9 +664,14 @@ class FlashAttentionFwd:
+             # load Qi (q_blk_idx_th block of Q_gm)
+             Qi_l1_K1MK0_ed = self.tik_instance.Tensor(FP16, (self.N1, q_blk_h_aligned, self.N0),
+                                                       scope=L1, name="Qi_l1_K1MK0_ed")
+-            self.tik_instance.data_move(dst=Qi_l1_K1MK0_ed, src=self.Q_gm[qo_gm_offset],
+-                                        sid=0, nburst=self.N1, burst=q_blk_h_aligned * self.N0 // 16,
+-                                        src_stride=(self.Nq - q_blk_h_aligned) * self.N0 // 16, dst_stride=0)
++            self.unroll_data_move(
++                dst=Qi_l1_K1MK0_ed, dst_offset=0,
++                src=self.Q_gm, src_offset=qo_gm_offset,
++                nburst=self.N1, burst=q_blk_h_aligned * self.N0 // 16,
++                src_stride=(self.Nq - q_blk_h_aligned) * self.N0 // 16,
++                dst_stride=0,
++                dst_offset_inc=q_blk_h_aligned * self.N0,
++                src_offset_inc=self.Nq * self.N0)
+ 
+             Sij_ub_N1MN0 = self.tik_ops_utils.matmul_compute(Qi_l1_K1MK0_ed, KjT_l1_K1MK0_ed, m=self.Br,
+                                                              k=self.actual_d, n=kv_blk_h,
+@@ -661,9 +705,14 @@ class FlashAttentionFwd:
+             # load Qi (q_blk_idx_th block of Q_gm)
+             Qi_l1_K1MK0_ed = self.tik_instance.Tensor(FP16, (self.N1, q_blk_h_aligned, self.N0),
+                                                       scope=L1, name="Qi_l1_K1MK0_ed")
+-            self.tik_instance.data_move(dst=Qi_l1_K1MK0_ed, src=self.Q_gm[qo_gm_offset],
+-                                        sid=0, nburst=self.N1, burst=q_blk_h_aligned * self.N0 // 16,
+-                                        src_stride=(self.Nq - q_blk_h_aligned) * self.N0 // 16, dst_stride=0)
++            self.unroll_data_move(
++                dst=Qi_l1_K1MK0_ed, dst_offset=0,
++                src=self.Q_gm, src_offset=qo_gm_offset,
++                nburst=self.N1, burst=q_blk_h_aligned * self.N0 // 16,
++                src_stride=(self.Nq - q_blk_h_aligned) * self.N0 // 16,
++                dst_stride=0,
++                dst_offset_inc=q_blk_h_aligned * self.N0,
++                src_offset_inc=self.Nq * self.N0)
+ 
+             lij_ub = self.tik_instance.Tensor(FP16, (q_blk_h_aligned,), scope=UB, name="lij_ub")
+             mij_ub = self.tik_instance.Tensor(FP16, (q_blk_h_aligned,), scope=UB, name="mij_ub")
+@@ -683,9 +732,14 @@ class FlashAttentionFwd:
+         if tr_end is not None:
+             with self.tik_instance.if_scope(q_blk_idx + 1 <= tr_end):
+                 nxt_qo_gm_offset = self.get_gm_offset(batch_start, batch_idx, self.Nq, self.d, self.Br, q_blk_idx + 1)
+-                self.tik_instance.data_move(dst=Qi_l1_K1MK0_ed, src=self.Q_gm[nxt_qo_gm_offset],
+-                                            sid=0, nburst=self.N1, burst=q_blk_h_aligned * self.N0 // 16,
+-                                            src_stride=(self.Nq - q_blk_h_aligned) * self.N0 // 16, dst_stride=0)
++                self.unroll_data_move(
++                    dst=Qi_l1_K1MK0_ed, dst_offset=0,
++                    src=self.Q_gm, src_offset=nxt_qo_gm_offset,
++                    nburst=self.N1, burst=q_blk_h_aligned * self.N0 // 16,
++                    src_stride=(self.Nq - q_blk_h_aligned) * self.N0 // 16,
++                    dst_stride=0,
++                    dst_offset_inc=q_blk_h_aligned * self.N0,
++                    src_offset_inc=self.Nq * self.N0)
+                 Sij_ub_N1MN0 = self.tik_ops_utils.matmul_compute(Qi_l1_K1MK0_ed, KjT_l1_K1MK0_ed, m=q_blk_h,
+                                                                  k=self.actual_d, n=kv_blk_h,
+                                                                  N1MN0_to_MN=False, workspace=Sij_ub_N1MN0)  # Qi*KjT

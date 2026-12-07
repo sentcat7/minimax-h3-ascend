@@ -1,0 +1,20 @@
+{
+  "H3ModulateAffineProduction": {
+    "input0": {"dtype": "float32", "format": "ND", "name": "x", "paramType": "required", "shape": "all"},
+    "input1": {"dtype": "float16", "format": "ND", "name": "scale", "paramType": "required", "shape": "all"},
+    "input2": {"dtype": "float16", "format": "ND", "name": "shift", "paramType": "required", "shape": "all"},
+    "input3": {"dtype": "int32", "format": "ND", "name": "indices", "paramType": "required", "shape": "all"},
+    "opFile": {"value": "h3_modulate_affine_production"},
+    "opInterface": {"value": "h3_modulate_affine_production"},
+    "output0": {"dtype": "float16", "format": "ND", "name": "output", "needCompile": "true", "paramType": "required", "shape": "all"}
+  },
+  "H3GateResidualProduction": {
+    "input0": {"dtype": "float32", "format": "ND", "name": "residual", "paramType": "required", "shape": "all"},
+    "input1": {"dtype": "float16", "format": "ND", "name": "gate", "paramType": "required", "shape": "all"},
+    "input2": {"dtype": "float16", "format": "ND", "name": "other", "paramType": "required", "shape": "all"},
+    "input3": {"dtype": "int32", "format": "ND", "name": "indices", "paramType": "required", "shape": "all"},
+    "opFile": {"value": "h3_gate_residual_production"},
+    "opInterface": {"value": "h3_gate_residual_production"},
+    "output0": {"dtype": "float32", "format": "ND", "name": "output", "needCompile": "true", "paramType": "required", "shape": "all"}
+  }
+}
