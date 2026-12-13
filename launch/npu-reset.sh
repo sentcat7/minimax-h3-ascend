@@ -18,14 +18,19 @@ pkill -9 -f '[s]gl_diffusion' 2>/dev/null || true
 
 # Wait for the driver to reclaim the memory: a rank that was killed a second
 # ago still shows its HBM as used, and starting into that is the same failure.
+SCRIPT_DIR=$(cd -- "$(dirname -- "$0")" && pwd)
+drained=0
 for i in $(seq 1 30); do
-  used=$(npu-smi info 2>/dev/null | awk '/[0-9]+ *[0-9]+ *\/ *[0-9]+/ {print $3}' | head -1)
-  sleep 2
-  if ! pgrep -f '[s]gl_diffusion' >/dev/null 2>&1; then
-    sleep 3
-    break
+  snapshot=$(npu-smi info 2>/dev/null) || { echo "[reset] cannot read NPU status" >&2; exit 1; }
+  busy=$(printf '%s\n' "$snapshot" | awk -f "$SCRIPT_DIR/hbm-busy.awk") || {
+    echo "[reset] unrecognized HBM table; refusing to assume memory is free" >&2; exit 1;
+  }
+  if [ "$busy" = 0 ] && ! pgrep -f '[s]gl_diffusion' >/dev/null 2>&1; then
+    drained=1; break
   fi
+  sleep 2
 done
+[ "$drained" = 1 ] || { echo "[reset] HBM did not drain" >&2; exit 1; }
 
 if [ "${NPU_RESET:-0}" = "1" ]; then
   for id in $(npu-smi info -l 2>/dev/null | sed -n 's/^NPU ID *: *//p'); do

@@ -15,7 +15,8 @@ if len(KEY)<32:raise RuntimeError('API key too short')
 # honest if someone later points it at an older build. Keep the two in sync:
 # MINIMAX_H3_MAX_DURATION_SECONDS in the server's constants.py is the source of
 # truth, and 4 s is the server's minimum.
-MAX_DURATION_SECONDS=float(os.environ.get('H3_PUBLIC_MAX_DURATION','15'))
+MAX_DURATION_SECONDS=float(os.environ.get('H3_PUBLIC_MAX_DURATION','10'))
+if not 4<=MAX_DURATION_SECONDS<=10:raise RuntimeError('H3_PUBLIC_MAX_DURATION must be in [4, 10]')
 MIN_DURATION_SECONDS=4.0
 REFUSED_TASKS={'ref2va'}
 def validate_creation(body:bytes,app:FastAPI)->None:

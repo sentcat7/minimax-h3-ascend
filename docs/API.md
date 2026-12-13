@@ -29,7 +29,7 @@ curl -s -X POST http://127.0.0.1:51/v1/videos \
 | `conditions` | 是 | `t2va` 传 `[]`；`fl2va` 传 keyframe 列表 |
 | `target.short_edge` | 是 | **只能是 768**；传 480 或其它值会被拒 |
 | `target.aspect_ratio` | 是 | `16:9`、`9:16`、`1:1`、`4:3`、`3:4`、`21:9` |
-| `target.duration_seconds` | 是 | 4–15 秒，实际帧数按 24 fps 取整 |
+| `target.duration_seconds` | 是 | 4–10 秒，帧数按 24 fps 并向 17n+5 对齐；10 秒实际 243 帧约 10.125 秒 |
 | `num_inference_steps` | 否 | 5（极速）/ 10 / 20（默认）/ 50 |
 | `flow_shift` / `audio_flow_shift` | 否 | 默认 12 / 3 |
 | `enable_cache_dit` | 否 | 默认 false；true 会跳过部分 DiT 步 |
@@ -85,9 +85,9 @@ curl -s -X POST http://127.0.0.1:51/v1/videos \
 
 ## 公网网关
 
-`gateway/public-api-gateway.py` 是可选的薄代理：
+`gateway/gateway.py` 是可选的薄代理：
 
 - 只放行 `/v1/models`、`/v1/videos`、`/v1/videos/{uuid}`、`/v1/videos/{uuid}/content`。
 - 必须带 `Authorization: Bearer <key>`，key 从 `H3_PUBLIC_KEY_FILE` 读，长度 ≥ 32。
-- body 上限 2 MiB，拒绝 `ref2va`，时长按 `H3_PUBLIC_MAX_DURATION`（默认 15 秒）校验。
+- body 上限 2 MiB，拒绝 `ref2va`，时长按 `H3_PUBLIC_MAX_DURATION`（默认且最高 10 秒）校验。
 - 服务端自己也会校验时长；网关重复校验是为了在占住唯一批次槽之前就拒掉坏请求。

@@ -21,9 +21,9 @@ Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 Environment=H3_RESIDENCY_MODE=layerwise
 # Clear orphans and wait for HBM to drain before every start. A poisoned host
 # holds ~20 GB per stale rank, and the launcher's own pkill does not match
-# them, so without this every restart fails on "NPU out of memory". The leading
-# - keeps a reset problem from blocking a start on an already-clean host.
-ExecStartPre=-/bin/bash /opt/h3/launch/npu-reset.sh
+# them, so without this every restart fails on "NPU out of memory".
+# Refuse startup when the HBM table is unknown or memory has not drained.
+ExecStartPre=/bin/bash /opt/h3/launch/npu-reset.sh
 # The warm launcher detaches the server and exits, so it cannot be the unit's
 # main process; the wrapper waits for warm-up and then tracks the server.
 ExecStart=/bin/bash /opt/h3/launch/service-wrapper.sh

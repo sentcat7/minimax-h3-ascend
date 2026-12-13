@@ -36,7 +36,7 @@
 |---|---|
 | 卡 | 8 × Ascend 910A，32 GB HBM/卡；`npu-smi` 会显示 `Ascend910B`，那是驱动族串 |
 | 驱动/CANN | CANN 9.1.0 |
-| SGLang | 带 `multimodal_gen` 的版本（fork）。**上游 commit 未锁定**：补丁与 2026-12 的生产版本配套，换版本需要重新验证 |
+| SGLang | 带 `multimodal_gen` 的版本（fork）。运行来源为本地 editable fork，当前无法追溯可公开获取的精确 commit；复现缺口与已核实指纹见 [依赖来源](docs/DEPENDENCY_PROVENANCE.md)，不能直接替换为任意上游版本 |
 | 权重 | MiniMax-H3 TP8 fp16 checkpoint，**需自行获取**，不随仓库分发 |
 | 主机内存 | ≥ 512 GB（TP8 权重 + 全 rank 常驻） |
 | 自定义算子 | `legacy910/custom_ops` 里的两个 OPP 包需要在目标机编译安装 |
@@ -90,7 +90,7 @@ curl -s http://127.0.0.1:51/health
 
 服务在 `127.0.0.1:51`，规范 JSON 见 [`docs/API.md`](docs/API.md)。要记住的限制：
 
-- 短边**只能是 768**（480p 不被接受），24 fps 固定，时长 4–15 秒。
+- 短边**只能是 768**（480p 不被接受），24 fps 固定，时长 4–10 秒。
 - 状态只有 `queued → completed/failed`，没有进度，`progress` 只有 0 和 100。
 - 任务存在进程内存里；服务重启后旧任务 ID 查不到，必须自己重新提交。
 - `fl2va`（带首帧/尾帧）比 `t2va` 慢 5–7 倍。
