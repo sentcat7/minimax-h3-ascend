@@ -12,6 +12,10 @@
 - 邮箱：[sentcat@163.com](mailto:sentcat@163.com)
 - 使用问题和 Bug 可以直接提 Issue，记得附上环境信息和脱敏日志，不要上传密码、密钥或客户素材。
 
+## 相关项目
+
+- [qwen-image-ascend](https://github.com/sentcat7/qwen-image-ascend)：Qwen-Image 2.1 在昇腾 910A 上的图片生成与参考图编辑适配。
+
 ---
 
 本仓库整理 MiniMax-H3 在昇腾 910A 上的适配与运行方法，基于 SGLang diffusion 路径，重点记录 910A 所需的算子适配、精度处理、TP8 推理和编译缓存等问题。
