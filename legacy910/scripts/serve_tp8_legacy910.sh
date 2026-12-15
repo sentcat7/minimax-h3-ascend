@@ -7,6 +7,8 @@ source "${ROOT}/legacy910/scripts/env_legacy910.sh"
 export MASTER_PORT="${H3_SERVER_MASTER_PORT:-29651}"
 export H3_MODEL_VARIANT="${H3_MODEL_VARIANT:-fl2va}"
 export H3_SERVER_PORT="${H3_SERVER_PORT:-51}"
+export H3_SERVER_HOST="${H3_SERVER_HOST:-127.0.0.1}"
+export H3_MODEL="${H3_MODEL:-/data/model/MiniMax-H3}"
 export H3_SCHEDULER_PORT="${H3_SCHEDULER_PORT:-5651}"
 export H3_910_ATTENTION_IMPL="${H3_910_ATTENTION_IMPL:-k1}"
 export H3_ASCEND910_K1_LIBRARY="${H3_ASCEND910_K1_LIBRARY:-${ROOT}/legacy910/custom_ops/ascend910_k1/_h3_ascend910_k1_tik.cpython-311-aarch64-linux-gnu.so}"
@@ -426,7 +428,7 @@ fi
 exec sglang serve \
   --model-type diffusion \
   "${model_name_args[@]}" \
-  --model-path /data/model/MiniMax-H3 \
+  --model-path "${H3_MODEL}" \
   --model-variant "${H3_MODEL_VARIANT}" \
   --num-gpus 8 \
   --tp-size 8 \
@@ -439,7 +441,7 @@ exec sglang serve \
   "${adaln_args[@]}" \
   "${warmup_args[@]}" \
   "${residency_args[@]}" \
-  --host 0.0.0.0 \
+  --host "${H3_SERVER_HOST}" \
   --port "${H3_SERVER_PORT}" \
   --master-port "${MASTER_PORT}" \
   --scheduler-port "${H3_SCHEDULER_PORT}" \

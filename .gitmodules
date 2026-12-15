@@ -1,0 +1,3 @@
+[submodule "third_party/acctransformer"]
+	path = third_party/acctransformer
+	url = https://github.com/mindspore-ai/acctransformer.git

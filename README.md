@@ -56,11 +56,15 @@ export H3_HOME=/opt/h3
 export H3_SGLANG_DIR=$H3_HOME/src/minimax-h3-legacy-ascend910/vendor/sglang
 #    权重放到 $H3_HOME/checkpoints/MiniMax-H3-tp8-fp16-v3
 
-# 2) 打补丁（幂等，可重复执行）
+# 2) 获取固定版本的 acctransformer 并打补丁（幂等，可重复执行）
+git submodule update --init third_party/acctransformer
 python3 legacy910/scripts/apply_legacy910_patches.py
 
 # 3) 编译两个自定义算子（按 custom_ops/*/README.md）
 bash legacy910/custom_ops/ascend910_k1/install_tik_opp.sh
+# modulation 算子（FL2VA 默认启用）：
+bash legacy910/experiments/ascend910_modulation_tik/install_production_isolated_opp.sh /data/h3/opp-experiments/h3-modulation-production-r3
+cd legacy910/experiments/ascend910_modulation_tik && python production_setup.py build_ext --inplace && cd -
 
 # 4) 启动
 sudo cp deploy/h3-server.service /etc/systemd/system/
@@ -70,6 +74,8 @@ curl -s http://127.0.0.1:51/health
 ```
 
 不加 systemd 时直接跑 `bash launch/start-h3.sh`（会先起服务再预热文本长度桶）。
+
+`third_party/acctransformer` 是公开仓库 https://github.com/mindspore-ai/acctransformer 的固定提交 `1ed103dc579219d580ed2168623489ad9b25ce8b`（见 `.gitmodules`）。`modulation` 算子源码与构建脚本在 `legacy910/experiments/ascend910_modulation_tik/`，上面第 3 步会生成隔离 OPP 与 Python 扩展；`serve_tp8_legacy910.sh` 默认从该目录加载库和 OPP，可用 `H3_ASCEND910_MODULATION_LIBRARY`、`H3_ASCEND910_MODULATION_OPP_ROOT` 覆盖。启动地址默认 `127.0.0.1:51`，可用 `H3_SERVER_HOST`、`H3_SERVER_PORT` 覆盖；权重路径默认 `/data/model/MiniMax-H3`，可用 `H3_MODEL` 覆盖。
 
 > **关于 `/data/h3`**：`legacy910/` 里的脚本是在 `/data/h3` 这个布局下写的，
 > 里面直接引用了该路径的源码、权重、日志和算子缓存。`launch/link-data-layout.sh`

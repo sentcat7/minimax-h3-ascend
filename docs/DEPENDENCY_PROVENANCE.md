@@ -10,6 +10,11 @@ SHA256: `3e6fb90b53b2ff3cc1d1f2bd1caf869d7855dc082a7650d6026b82d19c73f2cc`
 
 It declares minimum duration 4.0 seconds and maximum duration 10.0 seconds. The optional gateway now defaults to 10 and refuses overrides above 10. This fingerprint identifies a file, not a complete dependency lock.
 
+## Source status
+
+- `acctransformer`: public source https://github.com/mindspore-ai/acctransformer, pinned at `1ed103dc579219d580ed2168623489ad9b25ce8b`; declared as the `third_party/acctransformer` submodule in `.gitmodules`.
+- `SGLang`: still unresolved (localhost editable fork with no `.git` or public fork URL/commit in the deployed artifacts).
+
 ## Release blockers
 
 - Recover the fork owner/source history, publish the required source changes if licensed, and record a publicly fetchable repository URL and immutable commit. A local editable directory is not a dependency acquisition instruction.

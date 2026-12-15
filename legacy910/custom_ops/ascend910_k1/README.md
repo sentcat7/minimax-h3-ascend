@@ -16,7 +16,8 @@ zero. The C++ operator itself deliberately stays dense and segment-local.
 `csrc/registration.cpp` registers `h3_legacy910::attention_k1` for
 PrivateUse1/torch_npu and dispatches one online-softmax TIK kernel. No full
 `T x T` score tensor is allocated and no host-side block-pair loop remains.
-The kernel source comes from the pinned Apache-2.0 `acctransformer` submodule;
+The kernel source comes from the pinned Apache-2.0 `acctransformer` submodule
+(https://github.com/mindspore-ai/acctransformer, commit `1ed103dc579219d580ed2168623489ad9b25ce8b`, see `.gitmodules`);
 the local patch adds H3's D=128 and T<=65536 contract.
 
 Initialize the pinned source, install an isolated OPP, then build the bridge:
